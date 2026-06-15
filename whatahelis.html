@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ponto Certo — Onde descartar cada material</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg:#F2EEE6;
+    --surface:#FFFFFF;
+    --surface-2:#FBF9F4;
+    --ink:#23221E;
+    --ink-muted:#7A766C;
+    --border:#DEDACE;
+    --accent:#1F5C3B;
+    --accent-ink:#FFFFFF;
+
+    /* Código de cores oficial de coleta seletiva (Resolução CONAMA 275) */
+    --papel:#1565C0;
+    --plastico:#D7263D;
+    --vidro:#2E8B57;
+    --metal:#F2A900;
+    --organico:#6D4C41;
+    --eletronico:#6A3FA0;
+    --oleo:#EF6C00;
+    --textil:#C2185B;
+    --madeira:#5D4037;
+    --pneu:#37474F;
+    --geral:#8D8A80;
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    font-family:'Inter', sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+  }
+
+  .app{
+    display:flex;
+    flex-direction:column;
+    height:100vh;
+  }
+
+  /* ---------- HEADER ---------- */
+  header{
+    background:var(--surface);
+    border-bottom:1px solid var(--border);
+    padding:14px 20px 0 20px;
+    flex-shrink:0;
+  }
+  .title-row{
+    display:flex;
+    align-items:baseline;
+    gap:12px;
+    flex-wrap:wrap;
+    margin-bottom:10px;
+  }
+  h1{
+    font-family:'Archivo Black', sans-serif;
+    font-size:22px;
+    letter-spacing:0.5px;
+    margin:0;
+    color:var(--ink);
+  }
+  .tagline{
+    font-size:13px;
+    color:var(--ink-muted);
+    margin:0;
+  }
+
+  /* Signature element: faixa de "lixeiras" coloridas, padrão CONAMA, usada como filtro */
+  .bin-row{
+    display:flex;
+    gap:6px;
+    overflow-x:auto;
+    padding-bottom:10px;
+    scrollbar-width:thin;
+  }
+  .bin{
+    flex:0 0 auto;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:4px;
+    cursor:pointer;
+    border:none;
+    background:transparent;
+    padding:0;
+    font-family:'Inter', sans-serif;
+    opacity:0.45;
+    transition:opacity .15s ease, transform .15s ease;
+  }
+  .bin:hover{ transform:translateY(-2px); }
+  .bin.active{ opacity:1; }
+  .bin-shape{
+    width:34px;
+    height:30px;
+    border-radius:4px 4px 8px 8px;
+    position:relative;
+  }
+  .bin-shape::before{
+    content:'';
+    position:absolute;
+    top:-5px; left:3px; right:3px;
+    height:5px;
+    border-radius:2px;
+    background:currentColor;
+    opacity:.55;
+  }
+  .bin-label{
+    font-size:10px;
+    font-weight:600;
+    color:var(--ink-muted);
+    text-align:center;
+    line-height:1.1;
+    max-width:54px;
+  }
+  .bin.active .bin-label{ color:var(--ink); }
+
+  /* ---------- LAYOUT ---------- */
+  .main{
+    flex:1;
+    display:flex;
+    min-height:0;
+  }
+  .sidebar{
+    width:340px;
+    flex-shrink:0;
+    background:var(--surface-2);
+    border-right:1px solid var(--border);
+    overflow-y:auto;
+    padding:16px;
+    display:flex;
+    flex-direction:column;
+    gap:16px;
+  }
+  .map-wrap{
+    flex:1;
+    position:relative;
+  }
+  #map{
+    width:100%;
+    height:100%;
+  }
+
+  /* ---------- SIDEBAR BLOCKS ---------- */
+  .block{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:14px;
+  }
+  .block h2{
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:1.2px;
+    font-weight:700;
+    color:var(--ink-muted);
+    margin:0 0 10px 0;
+  }
+
+  .row{ display:flex; gap:8px; }
+  .row + .row{ margin-top:8px; }
+
+  input[type="text"]{
+    flex:1;
+    font-family:'Inter', sans-serif;
+    font-size:13px;
+    padding:9px 10px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--surface-2);
+    color:var(--ink);
+  }
+  input[type="text"]:focus{ outline:2px solid var(--accent); outline-offset:1px; }
+
+  select{
+    font-family:'Inter', sans-serif;
+    font-size:13px;
+    padding:9px 10px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--surface-2);
+    color:var(--ink);
+  }
+
+  button{
+    font-family:'Inter', sans-serif;
+    font-weight:600;
+    font-size:13px;
+    border:none;
+    border-radius:7px;
+    padding:9px 12px;
+    cursor:pointer;
+    transition:filter .12s ease, opacity .12s ease;
+  }
+  button:hover{ filter:brightness(1.06); }
+  button:active{ filter:brightness(0.95); }
+  button:disabled{ opacity:.5; cursor:default; }
+
+  .btn-primary{ background:var(--accent); color:var(--accent-ink); width:100%; }
+  .btn-ghost{ background:var(--surface-2); color:var(--ink); border:1px solid var(--border); }
+  .btn-small{ font-size:12px; padding:7px 10px; }
+
+  .status{
+    font-size:12px;
+    color:var(--ink-muted);
+    margin-top:8px;
+    min-height:16px;
+  }
+  .status.err{ color:var(--plastico); }
+  .status.ok{ color:var(--accent); }
+
+  /* ---------- RESULTS ---------- */
+  .results-count{
+    font-family:'JetBrains Mono', monospace;
+    font-size:12px;
+    color:var(--ink-muted);
+    margin-bottom:8px;
+  }
+  .point-card{
+    border:1px solid var(--border);
+    border-radius:9px;
+    padding:11px;
+    margin-bottom:8px;
+    background:var(--surface-2);
+    cursor:pointer;
+    transition:border-color .12s ease, background .12s ease;
+  }
+  .point-card:hover{ border-color:var(--accent); }
+  .point-card.selected{ border-color:var(--accent); background:#EAF3EE; }
+
+  .point-name{
+    font-weight:700;
+    font-size:13.5px;
+    margin-bottom:2px;
+  }
+  .point-addr{
+    font-size:11.5px;
+    color:var(--ink-muted);
+    margin-bottom:6px;
+  }
+  .point-dist{
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px;
+    font-weight:700;
+    color:var(--accent);
+    margin-bottom:6px;
+  }
+  .chips{
+    display:flex;
+    flex-wrap:wrap;
+    gap:5px;
+    margin-bottom:8px;
+  }
+  .chip{
+    font-size:10.5px;
+    font-weight:600;
+    padding:3px 8px;
+    border-radius:20px;
+    color:#fff;
+    white-space:nowrap;
+  }
+  .point-actions{ display:flex; gap:6px; }
+
+  /* ---------- ROUTE INFO ---------- */
+  #route-block{ display:none; }
+  .route-stats{
+    display:flex;
+    gap:16px;
+    margin-bottom:8px;
+  }
+  .route-stat-value{
+    font-family:'JetBrains Mono', monospace;
+    font-size:20px;
+    font-weight:700;
+    color:var(--accent);
+  }
+  .route-stat-label{
+    font-size:10.5px;
+    color:var(--ink-muted);
+    text-transform:uppercase;
+    letter-spacing:0.6px;
+  }
+
+  /* ---------- LEAFLET TWEAKS ---------- */
+  .leaflet-popup-content{ font-family:'Inter', sans-serif; font-size:12.5px; }
+  .leaflet-popup-content b{ display:block; margin-bottom:4px; font-size:13px; }
+  .marker-pin{
+    width:28px; height:28px;
+    border-radius:50% 50% 50% 0;
+    background:var(--accent);
+    transform:rotate(-45deg);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 2px 4px rgba(0,0,0,0.3);
+  }
+  .marker-pin span{ transform:rotate(45deg); font-size:13px; }
+  .marker-user{
+    width:18px; height:18px;
+    border-radius:50%;
+    background:#1565C0;
+    border:3px solid #fff;
+    box-shadow:0 0 0 4px rgba(21,101,192,0.25);
+  }
+
+  /* ---------- MOBILE ---------- */
+  @media (max-width: 820px){
+    .main{ flex-direction:column; }
+    .sidebar{
+      width:100%;
+      max-height:46vh;
+      border-right:none;
+      border-bottom:1px solid var(--border);
+    }
+    .map-wrap{ flex:1; min-height:280px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <header>
+    <div class="title-row">
+      <h1>Ponto Certo</h1>
+      <p class="tagline">Encontre onde descartar cada material e trace a rota até lá</p>
+    </div>
+    <div class="bin-row" id="binRow">
+      <!-- preenchido via JS -->
+    </div>
+  </header>
+
+  <div class="main">
+
+    <aside class="sidebar">
+
+      <div class="block">
+        <h2>Sua localização</h2>
+        <button class="btn-primary" id="btnGeo">📍 Usar minha localização atual</button>
+        <div class="row">
+          <input type="text" id="addrInput" placeholder="ou digite um endereço / cidade" />
+          <button class="btn-ghost btn-small" id="btnAddr">Buscar</button>
+        </div>
+        <div class="status" id="geoStatus">Permita o acesso à localização ou informe um endereço para começar.</div>
+      </div>
+
+      <div class="block">
+        <h2>Buscar pontos de descarte</h2>
+        <div class="row">
+          <select id="radiusSelect">
+            <option value="1000">Raio: 1 km</option>
+            <option value="2000" selected>Raio: 2 km</option>
+            <option value="5000">Raio: 5 km</option>
+            <option value="10000">Raio: 10 km</option>
+          </select>
+          <button class="btn-primary" id="btnSearch" disabled>Buscar</button>
+        </div>
+        <div class="status" id="searchStatus"></div>
+      </div>
+
+      <div class="block" id="route-block">
+        <h2>Rota selecionada</h2>
+        <div class="route-stats">
+          <div>
+            <div class="route-stat-value" id="routeDist">—</div>
+            <div class="route-stat-label">distância</div>
+          </div>
+          <div>
+            <div class="route-stat-value" id="routeTime">—</div>
+            <div class="route-stat-label">tempo de carro</div>
+          </div>
+        </div>
+        <button class="btn-ghost btn-small" id="btnClearRoute">Limpar rota</button>
+      </div>
+
+      <div class="block" id="results-block" style="display:none; flex:1;">
+        <h2>Pontos encontrados</h2>
+        <div class="results-count" id="resultsCount"></div>
+        <div id="resultsList"></div>
+      </div>
+
+    </aside>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* =========================================================================
+   CATEGORIAS DE MATERIAL — baseadas nas tags "recycling:*" do OpenStreetMap,
+   mapeadas para o código de cores oficial de coleta seletiva (CONAMA 275)
+   ========================================================================= */
+const MATERIAL_CATEGORIES = {
+  papel:       { label:'Papel / Papelão',     color:'var(--papel)',      osm:['paper','cardboard','newspaper','magazines','books','paper_packaging'] },
+  plastico:    { label:'Plástico',            color:'var(--plastico)',   osm:['plastic','plastic_bottles','plastic_packaging','plastic_bags'] },
+  vidro:       { label:'Vidro',               color:'var(--vidro)',      osm:['glass','glass_bottles'] },
+  metal:       { label:'Metal / Latas',       color:'var(--metal)',      osm:['cans','scrap_metal','metal','aluminium'] },
+  organico:    { label:'Orgânico / Jardim',   color:'var(--organico)',   osm:['green_waste','garden_waste','organic'] },
+  eletronico:  { label:'Eletrônicos / Pilhas',color:'var(--eletronico)', osm:['batteries','electrical_appliances','small_electrical_appliances','cartridges','printer_cartridges','electronics'] },
+  oleo:        { label:'Óleo de cozinha',     color:'var(--oleo)',       osm:['cooking_oil','waste_oil','oil'] },
+  textil:      { label:'Roupas / Têxtil',     color:'var(--textil)',     osm:['clothes','shoes','textiles'] },
+  madeira:     { label:'Madeira',             color:'var(--madeira)',    osm:['wood'] },
+  pneu:        { label:'Pneus',               color:'var(--pneu)',       osm:['tyres','tires'] },
+};
+
+// Constrói a barra de "lixeiras" (filtros) a partir do dicionário acima
+const binRow = document.getElementById('binRow');
+const activeFilters = new Set(); // vazio = mostra tudo
+
+function buildBinRow(){
+  Object.entries(MATERIAL_CATEGORIES).forEach(([key, cat])=>{
+    const btn = document.createElement('button');
+    btn.className = 'bin';
+    btn.dataset.key = key;
+    btn.innerHTML = `<div class="bin-shape" style="background:${cat.color}; color:${cat.color};"></div><span class="bin-label">${cat.label}</span>`;
+    btn.addEventListener('click', ()=>{
+      if(activeFilters.has(key)){
+        activeFilters.delete(key);
+        btn.classList.remove('active');
+      } else {
+        activeFilters.add(key);
+        btn.classList.add('active');
+      }
+      renderResults();
+      updateMarkers();
+    });
+    binRow.appendChild(btn);
+  });
+}
+buildBinRow();
+
+// Inverte o dicionário osm->categoria para lookup rápido
+const OSM_TAG_TO_CATEGORY = {};
+Object.entries(MATERIAL_CATEGORIES).forEach(([key, cat])=>{
+  cat.osm.forEach(tag => OSM_TAG_TO_CATEGORY[tag] = key);
+});
+
+/* =========================================================================
+   MAPA
+   ========================================================================= */
+const map = L.map('map', { zoomControl:true }).setView([-19.93, -43.93], 12); // BH como fallback inicial
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  maxZoom: 20,
+  subdomains: 'abcd',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contribuidores &copy; <a href="https://carto.com/attributions">CARTO</a>'
+}).addTo(map);
+
+let userMarker = null;
+let userLatLng = null;
+let resultMarkers = []; // {marker, point}
+let routeLayer = null;
+let selectedPointId = null;
+
+function setUserLocation(lat, lon, label){
+  userLatLng = {lat, lon};
+  if(userMarker) map.removeLayer(userMarker);
+  userMarker = L.marker([lat, lon], {
+    icon: L.divIcon({ className:'', html:'<div class="marker-user"></div>', iconSize:[18,18] })
+  }).addTo(map).bindPopup(label || 'Você está aqui');
+  map.setView([lat, lon], 14);
+  document.getElementById('btnSearch').disabled = false;
+  document.getElementById('geoStatus').className = 'status ok';
+  document.getElementById('geoStatus').textContent = label || `Localização definida (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+}
+
+/* ---- Geolocalização do navegador ---- */
+document.getElementById('btnGeo').addEventListener('click', ()=>{
+  const statusEl = document.getElementById('geoStatus');
+  if(!navigator.geolocation){
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Geolocalização não suportada neste navegador.';
+    return;
+  }
+  statusEl.className = 'status';
+  statusEl.textContent = 'Obtendo sua localização...';
+  navigator.geolocation.getCurrentPosition(
+    pos => setUserLocation(pos.coords.latitude, pos.coords.longitude, 'Sua localização atual'),
+    err => {
+      statusEl.className = 'status err';
+      statusEl.textContent = 'Não foi possível obter sua localização (' + err.message + '). Tente digitar um endereço.';
+    },
+    { enableHighAccuracy:true, timeout:10000 }
+  );
+});
+
+/* ---- Busca por endereço (Nominatim) ---- */
+async function geocodeAddress(query){
+  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`;
+  const resp = await fetch(url, { headers:{ 'Accept':'application/json' } });
+  if(!resp.ok) throw new Error('Falha na busca de endereço');
+  const data = await resp.json();
+  if(!data.length) throw new Error('Endereço não encontrado');
+  return data[0];
+}
+
+document.getElementById('btnAddr').addEventListener('click', async ()=>{
+  const q = document.getElementById('addrInput').value.trim();
+  const statusEl = document.getElementById('geoStatus');
+  if(!q) return;
+  statusEl.className = 'status';
+  statusEl.textContent = 'Buscando endereço...';
+  try{
+    const place = await geocodeAddress(q);
+    setUserLocation(parseFloat(place.lat), parseFloat(place.lon), place.display_name);
+  }catch(e){
+    statusEl.className = 'status err';
+    statusEl.textContent = e.message;
+  }
+});
+document.getElementById('addrInput').addEventListener('keydown', e=>{
+  if(e.key === 'Enter') document.getElementById('btnAddr').click();
+});
+
+/* =========================================================================
+   BUSCA DE PONTOS DE DESCARTE (Overpass API / OpenStreetMap)
+   ========================================================================= */
+let foundPoints = []; // lista normalizada
+
+function haversine(lat1, lon1, lat2, lon2){
+  const R = 6371; // km
+  const dLat = (lat2-lat1) * Math.PI/180;
+  const dLon = (lon2-lon1) * Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function extractMaterials(tags){
+  const cats = new Set();
+  Object.keys(tags).forEach(key=>{
+    if(key.startsWith('recycling:') && (tags[key] === 'yes' || tags[key] === 'true')){
+      const osmTag = key.split(':')[1];
+      const cat = OSM_TAG_TO_CATEGORY[osmTag];
+      if(cat) cats.add(cat);
+    }
+  });
+  // amenity=waste_disposal genérico sem tags detalhadas
+  if(cats.size === 0 && tags.amenity === 'waste_disposal'){
+    cats.add('organico'); // ponto de descarte geral / lixo comum
+  }
+  return Array.from(cats);
+}
+
+function buildName(tags, fallback){
+  return tags.name || tags['name:pt'] || tags.operator || fallback;
+}
+
+function buildAddress(tags){
+  const parts = [];
+  if(tags['addr:street']) parts.push(tags['addr:street'] + (tags['addr:housenumber'] ? ', '+tags['addr:housenumber'] : ''));
+  if(tags['addr:suburb']) parts.push(tags['addr:suburb']);
+  if(tags['addr:city']) parts.push(tags['addr:city']);
+  return parts.join(' — ') || 'Endereço não informado no mapa';
+}
+
+async function searchDisposalPoints(){
+  const statusEl = document.getElementById('searchStatus');
+  const radius = document.getElementById('radiusSelect').value;
+  if(!userLatLng) return;
+
+  statusEl.className = 'status';
+  statusEl.textContent = 'Buscando pontos de descarte na região...';
+  document.getElementById('btnSearch').disabled = true;
+
+  const query = `
+    [out:json][timeout:25];
+    (
+      nwr["amenity"="recycling"](around:${radius},${userLatLng.lat},${userLatLng.lon});
+      nwr["amenity"="waste_disposal"](around:${radius},${userLatLng.lat},${userLatLng.lon});
+    );
+    out center tags;
+  `;
+
+  try{
+    const resp = await fetch('https://overpass-api.de/api/interpreter', {
+      method:'POST',
+      body: 'data=' + encodeURIComponent(query)
+    });
+    if(!resp.ok) throw new Error('O serviço de mapas está indisponível agora. Tente novamente em alguns instantes.');
+    const data = await resp.json();
+
+    foundPoints = data.elements
+      .map(el=>{
+        const lat = el.lat ?? el.center?.lat;
+        const lon = el.lon ?? el.center?.lon;
+        if(lat === undefined || lon === undefined) return null;
+        const tags = el.tags || {};
+        const materials = extractMaterials(tags);
+        return {
+          id: `${el.type}/${el.id}`,
+          lat, lon,
+          name: buildName(tags, tags.amenity === 'waste_disposal' ? 'Ponto de descarte de resíduos' : 'Ponto de coleta seletiva'),
+          address: buildAddress(tags),
+          materials,
+          dist: haversine(userLatLng.lat, userLatLng.lon, lat, lon)
+        };
+      })
+      .filter(p => p && p.materials.length > 0)
+      .sort((a,b)=> a.dist - b.dist);
+
+    document.getElementById('results-block').style.display = 'flex';
+    if(foundPoints.length === 0){
+      statusEl.className = 'status err';
+      statusEl.textContent = 'Nenhum ponto de descarte mapeado nesse raio. Tente aumentar o raio de busca.';
+    } else {
+      statusEl.className = 'status ok';
+      statusEl.textContent = `${foundPoints.length} ponto(s) encontrado(s).`;
+    }
+    renderResults();
+    updateMarkers();
+
+  }catch(e){
+    statusEl.className = 'status err';
+    statusEl.textContent = e.message || 'Erro ao buscar pontos de descarte.';
+  } finally {
+    document.getElementById('btnSearch').disabled = false;
+  }
+}
+document.getElementById('btnSearch').addEventListener('click', searchDisposalPoints);
+
+/* =========================================================================
+   MARCADORES NO MAPA
+   ========================================================================= */
+function pointPassesFilter(point){
+  if(activeFilters.size === 0) return true;
+  return point.materials.some(m => activeFilters.has(m));
+}
+
+function updateMarkers(){
+  resultMarkers.forEach(rm => map.removeLayer(rm.marker));
+  resultMarkers = [];
+
+  foundPoints.forEach(point=>{
+    if(!pointPassesFilter(point)) return;
+
+    const primaryColor = `var(--${point.materials[0]})`;
+    const icon = L.divIcon({
+      className:'',
+      html:`<div class="marker-pin" style="background:${MATERIAL_CATEGORIES[point.materials[0]].color}"><span>♻️</span></div>`,
+      iconSize:[28,28],
+      iconAnchor:[14,28]
+    });
+
+    const marker = L.marker([point.lat, point.lon], { icon }).addTo(map);
+
+    const chipsHtml = point.materials.map(m=>
+      `<span class="chip" style="background:${MATERIAL_CATEGORIES[m].color}">${MATERIAL_CATEGORIES[m].label}</span>`
+    ).join('');
+
+    marker.bindPopup(`
+      <b>${point.name}</b>
+      ${point.address}<br/>
+      <div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:4px;">${chipsHtml}</div>
+      <div style="margin-top:8px; font-family:'JetBrains Mono',monospace; font-weight:700;">${point.dist.toFixed(1)} km de você</div>
+    `);
+
+    marker.on('click', ()=> selectPoint(point.id));
+
+    resultMarkers.push({ marker, point });
+  });
+}
+
+/* =========================================================================
+   LISTA DE RESULTADOS (sidebar)
+   ========================================================================= */
+function renderResults(){
+  const list = document.getElementById('resultsList');
+  const countEl = document.getElementById('resultsCount');
+  const visible = foundPoints.filter(pointPassesFilter);
+
+  countEl.textContent = activeFilters.size > 0
+    ? `${visible.length} de ${foundPoints.length} pontos (filtrado)`
+    : `${foundPoints.length} ponto(s) encontrado(s), ordenados por distância`;
+
+  list.innerHTML = '';
+  visible.forEach(point=>{
+    const card = document.createElement('div');
+    card.className = 'point-card' + (point.id === selectedPointId ? ' selected' : '');
+
+    const chipsHtml = point.materials.map(m=>
+      `<span class="chip" style="background:${MATERIAL_CATEGORIES[m].color}">${MATERIAL_CATEGORIES[m].label}</span>`
+    ).join('');
+
+    card.innerHTML = `
+      <div class="point-name">${point.name}</div>
+      <div class="point-addr">${point.address}</div>
+      <div class="point-dist">${point.dist.toFixed(1)} km</div>
+      <div class="chips">${chipsHtml}</div>
+      <div class="point-actions">
+        <button class="btn-primary btn-small" data-action="route">Traçar rota</button>
+        <button class="btn-ghost btn-small" data-action="focus">Ver no mapa</button>
+      </div>
+    `;
+
+    card.querySelector('[data-action="route"]').addEventListener('click', (e)=>{
+      e.stopPropagation();
+      traceRoute(point);
+    });
+    card.querySelector('[data-action="focus"]').addEventListener('click', (e)=>{
+      e.stopPropagation();
+      selectPoint(point.id);
+      map.setView([point.lat, point.lon], 16);
+      resultMarkers.find(rm=>rm.point.id===point.id)?.marker.openPopup();
+    });
+    card.addEventListener('click', ()=> selectPoint(point.id));
+
+    list.appendChild(card);
+  });
+}
+
+function selectPoint(id){
+  selectedPointId = id;
+  renderResults();
+}
+
+/* =========================================================================
+   ROTA (OSRM)
+   ========================================================================= */
+async function traceRoute(point){
+  if(!userLatLng) return;
+  const statusEl = document.getElementById('searchStatus');
+  statusEl.className = 'status';
+  statusEl.textContent = 'Calculando rota...';
+
+  const url = `https://router.project-osrm.org/route/v1/driving/${userLatLng.lon},${userLatLng.lat};${point.lon},${point.lat}?overview=full&geometries=geojson`;
+
+  try{
+    const resp = await fetch(url);
+    if(!resp.ok) throw new Error('Não foi possível calcular a rota agora.');
+    const data = await resp.json();
+    if(!data.routes || !data.routes.length) throw new Error('Nenhuma rota encontrada para esse destino.');
+
+    const route = data.routes[0];
+    if(routeLayer) map.removeLayer(routeLayer);
+    routeLayer = L.geoJSON(route.geometry, {
+      style:{ color:'#1F5C3B', weight:5, opacity:0.85 }
+    }).addTo(map);
+
+    map.fitBounds(routeLayer.getBounds(), { padding:[40,40] });
+
+    const km = (route.distance/1000).toFixed(1);
+    const min = Math.round(route.duration/60);
+    document.getElementById('routeDist').textContent = `${km} km`;
+    document.getElementById('routeTime').textContent = `${min} min`;
+    document.getElementById('route-block').style.display = 'block';
+
+    selectPoint(point.id);
+    statusEl.className = 'status ok';
+    statusEl.textContent = 'Rota traçada.';
+  }catch(e){
+    statusEl.className = 'status err';
+    statusEl.textContent = e.message;
+  }
+}
+
+document.getElementById('btnClearRoute').addEventListener('click', ()=>{
+  if(routeLayer){ map.removeLayer(routeLayer); routeLayer = null; }
+  document.getElementById('route-block').style.display = 'none';
+});
+
+/* =========================================================================
+   TENTA OBTER LOCALIZAÇÃO AUTOMATICAMENTE AO ABRIR
+   ========================================================================= */
+if(navigator.geolocation){
+  navigator.geolocation.getCurrentPosition(
+    pos => setUserLocation(pos.coords.latitude, pos.coords.longitude, 'Sua localização atual'),
+    () => { /* silencioso: usuário pode clicar no botão ou digitar endereço */ },
+    { enableHighAccuracy:true, timeout:8000 }
+  );
+}
+</script>
+
+</body>
+</html>
